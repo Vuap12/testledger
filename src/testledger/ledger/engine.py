@@ -47,6 +47,7 @@ from __future__ import annotations
 import os
 import posixpath
 import re
+from collections.abc import Iterable
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
@@ -160,7 +161,7 @@ def _namespace_match(path: str, namespace_index: dict[str, list[str]] | None) ->
             best, best_len = [candidate], matched
         elif matched == best_len and matched:
             best.append(candidate)
-    if best_len and len(best) == 1:
+    if best_len == len(wanted) and len(best) == 1:
         return best[0]
     return None
 

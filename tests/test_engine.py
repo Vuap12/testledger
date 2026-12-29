@@ -430,6 +430,7 @@ def test_nunit_namespace_path_is_resolved_against_tracked_files(cfg):
             "NodaTime/Test/Foo.cs",
             ["a/NodaTime.Test/Foo.cs", "b/NodaTime.Test/Foo.cs"],
         ),
+        ("Acme/Billing/Tests/InvoiceTest.cs", ["src/Shipping.Tests/InvoiceTest.cs"]),
     ],
 )
 def test_nunit_namespace_path_ambiguous_or_bare_is_not_resolved(cfg, reported, tracked):
