@@ -415,9 +415,7 @@ def test_nunit_namespace_path_is_resolved_against_tracked_files(cfg):
             lines_changed=100,
         ),
     }
-    run = make_run(
-        "r1", "sha1", 1, 5, {UNIT: P}, file="NodaTime/Test/Calendars/Foo.cs"
-    )
+    run = make_run("r1", "sha1", 1, 5, {UNIT: P}, file="NodaTime/Test/Calendars/Foo.cs")
     ledger = build_ledger([run], cfg, churn=churn, now=NOW)
     acc = ledger.accounts[UNIT]
     assert acc.file == "src/NodaTime.Test/Calendars/Foo.cs"
@@ -434,13 +432,8 @@ def test_nunit_namespace_path_is_resolved_against_tracked_files(cfg):
         ),
     ],
 )
-def test_nunit_namespace_path_ambiguous_or_bare_is_not_resolved(
-    cfg, reported, tracked
-):
-    churn = {
-        path: ChurnRecord(file=path, commits=3, lines_changed=100)
-        for path in tracked
-    }
+def test_nunit_namespace_path_ambiguous_or_bare_is_not_resolved(cfg, reported, tracked):
+    churn = {path: ChurnRecord(file=path, commits=3, lines_changed=100) for path in tracked}
     run = make_run("r1", "sha1", 1, 5, {UNIT: P}, file=reported)
     ledger = build_ledger([run], cfg, churn=churn, now=NOW)
     acc = ledger.accounts[UNIT]
