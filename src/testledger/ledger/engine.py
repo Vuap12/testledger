@@ -47,6 +47,7 @@ from __future__ import annotations
 import os
 import posixpath
 import re
+from collections.abc import Iterable
 from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -119,11 +120,69 @@ def _suffix_match(path: str, known: dict[str, str]) -> str | None:
     return None
 
 
+def _namespace_index(paths: Iterable[str]) -> dict[str, list[str]]:
+    """Index tracked C# files by class filename for namespace lookup."""
+    index: dict[str, list[str]] = defaultdict(list)
+    for path in paths:
+        if path.lower().endswith(".cs"):
+            index[posixpath.basename(path).lower()].append(path)
+    return dict(index)
+
+
+def _namespace_match(
+    path: str, namespace_index: dict[str, list[str]] | None
+) -> str | None:
+    """Match a namespace-derived path against tracked C# files.
+
+    NUnit reports e.g. ``NodaTime/Test/Foo.cs`` while the tracked file is
+    ``src/NodaTime.Test/Foo.cs``: compare namespace segments, treating
+    dots in folder names as separators, and take the longest suffix.
+    A bare class name carries no namespace, and a tie is ambiguous.
+    """
+    if not namespace_index:
+        return None
+    parts = [part for part in path.split("/") if part]
+    if len(parts) < 2:
+        return None
+    candidates = namespace_index.get(parts[-1].lower(), [])
+    wanted = [
+        segment.lower()
+        for part in parts[:-1]
+        for segment in part.split(".")
+        if segment
+    ]
+    best: list[str] = []
+    best_len = 0
+    for candidate in candidates:
+        folders = candidate.split("/")[:-1]
+        segments = [
+            segment.lower()
+            for folder in folders
+            for segment in folder.split(".")
+            if segment
+        ]
+        matched = 0
+        while (
+            matched < len(wanted)
+            and matched < len(segments)
+            and wanted[-1 - matched] == segments[-1 - matched]
+        ):
+            matched += 1
+        if matched > best_len:
+            best, best_len = [candidate], matched
+        elif matched == best_len and matched:
+            best.append(candidate)
+    if best_len and len(best) == 1:
+        return best[0]
+    return None
+
+
 def _report_file(
     path: str | None,
     tracked_keys: dict[str, str],
     churn_keys: dict[str, str],
     repo_root: str | Path | None,
+    namespace_index: dict[str, list[str]] | None = None,
 ) -> str | None:
     """The repo-relative, '/' separated spelling of a report's file.
 
@@ -151,6 +210,8 @@ def _report_file(
     file = tracked_keys.get(key)
     if file is None and (p.startswith("/") or (len(p) > 2 and p[1] == ":" and p[2] == "/")):
         file = _suffix_match(p, tracked_keys)
+    if file is None:
+        file = _namespace_match(p, namespace_index)
     if file is None:
         file = p
     return churn_keys.get(_path_key(file), file)
@@ -324,6 +385,7 @@ def build_ledger(
     # The tracked files decide which file a report path names; churn only decides what
     # that file costs. Without a git scan, the files that have churn are what we know of.
     tracked_keys = {_path_key(path): path for path in (tracked_files or churn)}
+    namespace_index = _namespace_index(tracked_keys.values())
     fixes = fixes or []
     ai_signals = ai_signals or {}
     now = now or datetime.now(tz=UTC)
@@ -339,7 +401,9 @@ def build_ledger(
 
     for r in runs:
         for res in r.results:
-            file = _report_file(res.file, tracked_keys, churn_keys, repo_root)
+            file = _report_file(
+                res.file, tracked_keys, churn_keys, repo_root, namespace_index
+            )
             acc = accounts.get(res.test_id)
             if acc is None:
                 acc = TestAccount(
