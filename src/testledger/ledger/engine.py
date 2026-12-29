@@ -47,8 +47,8 @@ from __future__ import annotations
 import os
 import posixpath
 import re
-from collections.abc import Iterable
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from statistics import median
@@ -129,9 +129,7 @@ def _namespace_index(paths: Iterable[str]) -> dict[str, list[str]]:
     return dict(index)
 
 
-def _namespace_match(
-    path: str, namespace_index: dict[str, list[str]] | None
-) -> str | None:
+def _namespace_match(path: str, namespace_index: dict[str, list[str]] | None) -> str | None:
     """Match a namespace-derived path against tracked C# files.
 
     NUnit reports e.g. ``NodaTime/Test/Foo.cs`` while the tracked file is
@@ -145,22 +143,12 @@ def _namespace_match(
     if len(parts) < 2:
         return None
     candidates = namespace_index.get(parts[-1].lower(), [])
-    wanted = [
-        segment.lower()
-        for part in parts[:-1]
-        for segment in part.split(".")
-        if segment
-    ]
+    wanted = [segment.lower() for part in parts[:-1] for segment in part.split(".") if segment]
     best: list[str] = []
     best_len = 0
     for candidate in candidates:
         folders = candidate.split("/")[:-1]
-        segments = [
-            segment.lower()
-            for folder in folders
-            for segment in folder.split(".")
-            if segment
-        ]
+        segments = [segment.lower() for folder in folders for segment in folder.split(".") if segment]
         matched = 0
         while (
             matched < len(wanted)
@@ -401,9 +389,7 @@ def build_ledger(
 
     for r in runs:
         for res in r.results:
-            file = _report_file(
-                res.file, tracked_keys, churn_keys, repo_root, namespace_index
-            )
+            file = _report_file(res.file, tracked_keys, churn_keys, repo_root, namespace_index)
             acc = accounts.get(res.test_id)
             if acc is None:
                 acc = TestAccount(
