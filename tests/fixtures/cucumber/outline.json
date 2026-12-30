@@ -1,0 +1,68 @@
+[
+ {
+  "name": "Pricing",
+  "uri": "features/pricing.feature",
+  "elements": [
+   {
+    "id": "pricing;single-price",
+    "name": "single price",
+    "type": "scenario",
+    "steps": [
+     {
+      "name": "Given a price of 10",
+      "result": {
+       "status": "passed",
+       "duration": 1000000000
+      }
+     }
+    ]
+   },
+   {
+    "id": "pricing;price-by-currency",
+    "name": "price by currency (EUR)",
+    "line": 20,
+    "type": "scenario",
+    "steps": [
+     {
+      "name": "Given the price is 10 EUR",
+      "result": {
+       "status": "passed",
+       "duration": 2000000000
+      }
+     }
+    ]
+   },
+   {
+    "id": "pricing;price-by-currency",
+    "name": "price by currency (USD)",
+    "line": 21,
+    "type": "scenario",
+    "steps": [
+     {
+      "name": "Given the price is 11 USD",
+      "result": {
+       "status": "failed",
+       "duration": 3000000000,
+       "error_message": "expected 11"
+      }
+     }
+    ]
+   },
+   {
+    "id": "pricing;price-by-currency",
+    "name": "price by currency (GBP)",
+    "line": 22,
+    "type": "scenario",
+    "steps": [
+     {
+      "name": "Given the price is 9 GBP",
+      "result": {
+       "status": "skipped",
+       "duration": 500000000
+      }
+     }
+    ]
+   }
+  ]
+ }
+]
