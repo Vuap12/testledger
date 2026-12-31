@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 from testledger.cli import app
 from testledger.config import Config
 from testledger.ingest import parse_allure_results, parse_cucumber_json, parse_junit_xml
+from testledger.ingest.codeowners import CodeOwners
 from testledger.ledger import build_ledger
 from testledger.models import ChurnRecord, EntryKind, Outcome
 
@@ -117,6 +118,33 @@ def test_parse_cucumber_json(fixtures):
     assert all(r.duration_s > 0 for r in run.results)
 
 
+def test_cucumber_outline_rows_sharing_an_id_become_separate_tests(fixtures):
+    run = parse_cucumber_json(fixtures / "cucumber/outline.json")
+    assert [(r.test_id, r.outcome, r.duration_s) for r in run.results] == [
+        ("pricing;single-price", Outcome.PASSED, 1.0),
+        ("pricing;price-by-currency", Outcome.PASSED, 2.0),
+        ("pricing;price-by-currency#2", Outcome.FAILED, 3.0),
+        ("pricing;price-by-currency#3", Outcome.SKIPPED, 0.5),
+    ]
+    assert run.results[2].message == "expected 11"
+
+
+def test_cucumber_repeat_ids_are_counted_across_the_whole_report(fixtures):
+    run = parse_cucumber_json(fixtures / "cucumber/duplicate-features.json")
+    # Numbering follows the file, so mobile sorts before web whichever order
+    # the report lists them in.
+    assert [(r.test_id, r.file, r.duration_s) for r in run.results] == [
+        ("checkout;pay-with-card", "features/mobile/checkout.feature", 2.0),
+        ("checkout;pay-with-card#2", "features/web/checkout.feature", 1.0),
+    ]
+
+
+def test_cucumber_repeat_ids_do_not_depend_on_the_order_of_the_report(fixtures):
+    forward = parse_cucumber_json(fixtures / "cucumber/duplicate-features.json")
+    reversed_ = parse_cucumber_json(fixtures / "cucumber/duplicate-features-reversed.json")
+    assert [(r.test_id, r.file) for r in forward.results] == [(r.test_id, r.file) for r in reversed_.results]
+
+
 ALLURE = "allure/allure-results"
 T0 = 1790000000000  # epoch ms used by the fixture's start/stop times
 LOCKED = "com.acme.ui.LoginTest.locked_account"
@@ -187,6 +215,71 @@ def _allure_cases(folder, *cases, commit_sha="abc"):
         data = {"fullName": "tests.test_a#test_p", "name": "test_p", "status": "passed", "start": T0 + i}
         (folder / f"{i}-result.json").write_text(json.dumps(data | case), encoding="utf-8")
     return parse_allure_results(folder, commit_sha=commit_sha, started_at=NOW)
+
+
+def test_surefire_resolves_only_unique_tracked_classes(tmp_path, cfg):
+    report = tmp_path / "TEST-org.a.FooTest.xml"
+    report.write_text(
+        '<testsuite name="org.a.FooTest">'
+        '<testcase classname="org.a.FooTest$Nested" name="one"/>'
+        '<testcase classname="org.a.FooTest" name="two"/>'
+        '<testcase classname="org.a.FooTest" name="three" file="custom/Other.java"/>'
+        '<testcase name="no_class"/>'
+        "</testsuite>",
+        encoding="utf-8",
+    )
+    run = parse_junit_xml(report, started_at=NOW)
+    source = "app/src/test/java/org/a/FooTest.java"
+    churn = {source: ChurnRecord(file=source, commits=2, lines_changed=20)}
+    tracked = {source, "src/test/java/other/org2/a/FooTest.java"}
+    owners = CodeOwners.parse("/app/ @app")
+    ledger = build_ledger([run], cfg, now=NOW, tracked_files=tracked, churn=churn, codeowners=owners)
+    for key in ("org.a.FooTest$Nested.one", "org.a.FooTest.two"):
+        acc = ledger.accounts[key]
+        assert acc.file == source and acc.owners == ["@app"]
+        assert acc.churn_lines == 10
+        assert any(e.kind == EntryKind.MAINTENANCE and e.amount_usd > 0 for e in acc.entries)
+    assert ledger.accounts["org.a.FooTest.three"].file == "custom/Other.java"
+    assert ledger.accounts["org.a.FooTest.no_class"].file is None
+
+    # A second module can have the same class without any recent edits.
+    tracked.add("other/src/test/java/org/a/FooTest.java")
+    ambiguous = build_ledger([run], cfg, now=NOW, tracked_files=tracked, churn=churn, codeowners=owners)
+    account = ambiguous.accounts["org.a.FooTest.two"]
+    assert account.file is None and not account.owners and account.churn_lines == 0
+
+
+def test_allure_sources_use_original_names_and_tracked_files(tmp_path, cfg):
+    runs = _allure_cases(
+        tmp_path,
+        {"fullName": "tests.test_api.TestClient#test_p", "parameters": [{"name": "port", "value": "1"}]},
+        {"fullName": "org.a.FooTest.test_java"},
+        {"fullName": "display", "labels": [{"name": "testClass", "value": "org.b.BarTest"}]},
+        {"fullName": "tests.test_absent#test_p"},
+    )
+    tracked = {"tests/test_api.py", "src/test/java/org/a/FooTest.java", "src/test/java/org/b/BarTest.java"}
+    ledger = build_ledger(runs, cfg, now=NOW, tracked_files=tracked)
+    assert [ledger.accounts[r.test_id].file for r in runs[0].results] == [
+        "tests/test_api.py",
+        "src/test/java/org/a/FooTest.java",
+        "src/test/java/org/b/BarTest.java",
+        None,
+    ]
+    assert all(a.file is None for a in build_ledger(runs, cfg, now=NOW).accounts.values())
+
+
+def test_allure_mixed_sources_do_not_guess_by_basename_or_language(tmp_path, cfg):
+    runs = _allure_cases(
+        tmp_path,
+        {"fullName": "tests.test_api#test_p", "labels": [{"name": "framework", "value": "pytest"}]},
+        {"fullName": "org.a.FooTest#method", "labels": [{"name": "framework", "value": "junit5"}]},
+        {"fullName": "test_other#test_p"},
+        {"fullName": "tests.test_top#test_p"},
+    )
+    tracked = {"tests/test_api.java", "org/a.py", "pkg/test_other.py", "app/tests/test_top.py"}
+    ledger = build_ledger(runs, cfg, now=NOW, tracked_files=tracked)
+    assert ledger.accounts["tests.test_top#test_p"].file == "app/tests/test_top.py"
+    assert sum(a.file is not None for a in ledger.accounts.values()) == 1
 
 
 @pytest.mark.parametrize("histories", [("a", "b", "c"), ("h", "h", "h")])

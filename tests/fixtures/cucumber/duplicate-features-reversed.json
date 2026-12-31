@@ -1,0 +1,42 @@
+[
+ {
+  "name": "Checkout",
+  "uri": "features/mobile/checkout.feature",
+  "elements": [
+   {
+    "id": "checkout;pay-with-card",
+    "name": "pay with card",
+    "type": "scenario",
+    "steps": [
+     {
+      "name": "Given a cart",
+      "result": {
+       "status": "passed",
+       "duration": 2000000000
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "Checkout",
+  "uri": "features/web/checkout.feature",
+  "elements": [
+   {
+    "id": "checkout;pay-with-card",
+    "name": "pay with card",
+    "type": "scenario",
+    "steps": [
+     {
+      "name": "Given a cart",
+      "result": {
+       "status": "passed",
+       "duration": 1000000000
+      }
+     }
+    ]
+   }
+  ]
+ }
+]
